@@ -110,3 +110,90 @@ class JobState:
         print(f"  [coordinator] task {task_id} FAILED permanently after "
               f"{task['attempt'] + 1} attempt(s)", flush=True)
         return None
+
+
+def make_tasks(
+    chunks: Sequence[str],
+    fail_tasks: Iterable[int] = (),
+    invalid_tasks: Iterable[int] = (),
+) -> dict[int, TaskMessage]:
+    """
+    Wrap each chunk in a task message.
+
+    fail_tasks    - task ids that raise an injected error on their first
+                    attempt (a transient fault: the retry succeeds).
+    invalid_tasks - task ids whose payload is replaced by invalid data
+                    (a permanent fault: every retry fails too).
+    """
+    fail_set = set(fail_tasks)
+    invalid_set = set(invalid_tasks)
+    tasks: dict[int, TaskMessage] = {}
+    for task_id, chunk in enumerate(chunks):
+        tasks[task_id] = {
+            "task_id": task_id,
+            "attempt": 0,
+            "text": None if task_id in invalid_set else chunk,
+            "simulate_failure": task_id in fail_set,
+        }
+    return tasks
+
+
+def _receive(comm: MPI.Comm, source: int) -> tuple[int, int, Any]:
+    """Blocking receive of one reply; returns (tag, source_rank, message)."""
+    status = MPI.Status()
+    message: Any = comm.recv(source=source, tag=MPI.ANY_TAG, status=status)
+    return status.Get_tag(), status.Get_source(), message
+
+
+def run_static(
+    comm: MPI.Comm,
+    state: JobState,
+    workers: Sequence[int],
+) -> None:
+    """
+    Static strategy: task i -> worker i. Work proceeds in rounds; each round
+    sends at most ONE task per worker, then receives one reply from each of
+    those workers in rank order. Failed tasks are moved to a *different*
+    worker in the next round (reassignment).
+    """
+    # Round 1: task i goes to workers[i].
+    round_assignments: list[tuple[int, TaskMessage]] = [
+        (workers[i], task) for i, task in state.tasks.items()
+    ]
+    round_number = 1
+    retry_queue: list[tuple[int, TaskMessage]] = []  # (worker that failed, task)
+
+    while round_assignments:
+        state.log(f"round {round_number}: sending {len(round_assignments)} task(s)")
+        for worker, task in round_assignments:
+            comm.send(task, dest=worker, tag=TAG_TASK)
+
+        for worker, task in round_assignments:
+            tag, _, message = _receive(comm, source=worker)
+            if tag == TAG_RESULT:
+                state.record_result(message)
+            elif tag == TAG_ERROR:
+                retry = state.record_error(message)
+                if retry is not None:
+                    retry_queue.append((worker, retry))
+
+        # Reassign each retried task to the next worker (wrapping around),
+        # keeping the "one task per worker per round" rule.
+        round_assignments = []
+        busy: set[int] = set()
+        still_waiting: list[tuple[int, TaskMessage]] = []
+        for failed_worker, task in retry_queue:
+            start = workers.index(failed_worker)
+            for offset in range(1, len(workers) + 1):
+                candidate = workers[(start + offset) % len(workers)]
+                if candidate not in busy:
+                    busy.add(candidate)
+                    round_assignments.append((candidate, task))
+                    state.log(f"reassigning task {task['task_id']} "
+                              f"from worker {failed_worker} to worker {candidate}")
+                    break
+            else:
+                # More retries than workers this round -> handled next round.
+                still_waiting.append((failed_worker, task))
+        retry_queue = still_waiting
+        round_number += 1
