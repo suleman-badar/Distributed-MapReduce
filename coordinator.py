@@ -197,3 +197,39 @@ def run_static(
                 still_waiting.append((failed_worker, task))
         retry_queue = still_waiting
         round_number += 1
+
+
+def run_dynamic(
+    comm: MPI.Comm,
+    state: JobState,
+    workers: Sequence[int],
+) -> None:
+    """
+    Dynamic strategy: a task queue. Every worker starts with one task; as soon
+    as a worker replies, it is handed the next task in the queue. Failed tasks
+    are put back at the END of the queue, so usually another worker picks them up.
+    """
+    queue: deque[TaskMessage] = deque(state.tasks[i] for i in sorted(state.tasks))
+    outstanding = 0  # tasks sent but not yet answered
+
+    # Give each worker its first task.
+    for worker in workers:
+        if not queue:
+            break
+        comm.send(queue.popleft(), dest=worker, tag=TAG_TASK)
+        outstanding += 1
+
+    while outstanding > 0:
+        # Whichever worker finishes first is served first.
+        tag, worker, message = _receive(comm, source=MPI.ANY_SOURCE)
+        outstanding -= 1
+        if tag == TAG_RESULT:
+            state.record_result(message)
+        elif tag == TAG_ERROR:
+            retry = state.record_error(message)
+            if retry is not None:
+                queue.append(retry)
+        # That worker is now idle: give it more work if any is left.
+        if queue:
+            comm.send(queue.popleft(), dest=worker, tag=TAG_TASK)
+            outstanding += 1
