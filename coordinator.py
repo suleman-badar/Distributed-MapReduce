@@ -233,3 +233,25 @@ def run_dynamic(
         if queue:
             comm.send(queue.popleft(), dest=worker, tag=TAG_TASK)
             outstanding += 1
+
+
+def run_coordinator_only(state: JobState) -> None:
+    """
+    Fallback for `mpiexec -n 1`: there are no workers, so rank 0 performs the
+    map phase itself instead of trying to talk to non-existent processes.
+    """
+    for task_id, task in state.tasks.items():
+        start = now()
+        try:
+            counts = map_chunk(task["text"])
+        except Exception as error:
+            state.failed_tasks[task_id] = f"{type(error).__name__}: {error}"
+            state.error_log.append(f"task {task_id} failed locally: {error}")
+            print(f"  [coordinator] ERROR: task {task_id} failed locally: {error}")
+            continue
+        state.record_result({
+            "task_id": task_id,
+            "worker": 0,
+            "counts": dict(counts),
+            "compute_time": now() - start,
+        })
