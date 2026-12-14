@@ -255,3 +255,95 @@ def run_coordinator_only(state: JobState) -> None:
             "counts": dict(counts),
             "compute_time": now() - start,
         })
+
+
+def run_mapreduce_job(
+    comm: MPI.Comm,
+    text: str,
+    strategy: Strategy = "static",
+    chunks_per_worker: int = 4,
+    max_retries: int = 2,
+    fail_tasks: Iterable[int] = (),
+    invalid_tasks: Iterable[int] = (),
+    verbose: bool = True,
+) -> tuple[WordCounts, JobStats]:
+    """
+    Run one complete MapReduce word-count job on rank 0.
+
+    Returns (final_counts, stats) where stats holds the timing breakdown.
+    Workers stay alive afterwards (so repeated jobs can be timed); call
+    terminate_workers() when everything is finished.
+    """
+    size: int = comm.Get_size()
+    workers: list[int] = list(range(1, size))
+    job_start = now()
+
+    # ---- 1. PARTITION ---------------------------------------------------
+    t0 = now()
+    if not workers:
+        num_chunks = 1
+    elif strategy == "dynamic":
+        num_chunks = len(workers) * chunks_per_worker
+    else:
+        num_chunks = len(workers)
+    chunks = split_text(text, num_chunks)
+    tasks = make_tasks(chunks, fail_tasks, invalid_tasks)
+    state = JobState(tasks, max_retries, verbose)
+    partition_time = now() - t0
+    state.log(f"partitioned {len(text):,} characters into {num_chunks} chunk(s) "
+              f"for {len(workers)} worker(s) [{strategy}]")
+
+    # ---- 2. MAP (distribute, compute on workers, collect) ----------------
+    t0 = now()
+    if not workers:
+        state.log("only 1 MPI process: running in coordinator-only mode")
+        run_coordinator_only(state)
+    elif strategy == "dynamic":
+        run_dynamic(comm, state, workers)
+    else:
+        run_static(comm, state, workers)
+    map_phase_time = now() - t0
+
+    # ---- 3. SHUFFLE / GROUP --------------------------------------------
+    t0 = now()
+    # Iterate in task order so the grouping is deterministic.
+    grouped = shuffle_and_group(state.results[i] for i in sorted(state.results))
+    shuffle_time = now() - t0
+
+    # ---- 4. REDUCE -------------------------------------------------------
+    t0 = now()
+    final_counts = reduce_all(grouped)
+    reduce_time = now() - t0
+
+    total_time = now() - job_start
+
+    # The map phase wall time contains the workers' computation PLUS message
+    # passing, pickling and waiting. The busiest worker's compute time is the
+    # critical path of computation; everything else is communication overhead.
+    max_compute = max(state.compute_per_worker.values(), default=0.0)
+    reported_strategy: ReportedStrategy = strategy if workers else "coordinator-only"
+    stats: JobStats = {
+        "processes": size,
+        "workers": len(workers),
+        "strategy": reported_strategy,
+        "num_tasks": num_chunks,
+        "partition_time": partition_time,
+        "map_phase_time": map_phase_time,
+        "compute_time": max_compute,
+        "total_compute_time": sum(state.compute_per_worker.values()),
+        "communication_time": max(map_phase_time - max_compute, 0.0),
+        "shuffle_time": shuffle_time,
+        "reduce_time": reduce_time,
+        "total_time": total_time,
+        "retries": state.retries,
+        "failed_tasks": dict(state.failed_tasks),
+        "errors": list(state.error_log),
+        "compute_per_worker": dict(state.compute_per_worker),
+    }
+    return final_counts, stats
+
+
+def terminate_workers(comm: MPI.Comm) -> None:
+    """Tell every worker to leave its loop. Must be called exactly once."""
+    for worker in range(1, comm.Get_size()):
+        comm.send(None, dest=worker, tag=TAG_TERMINATE)
