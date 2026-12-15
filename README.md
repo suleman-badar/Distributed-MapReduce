@@ -9,6 +9,11 @@ are timed to measure speedup and efficiency.
 No Hadoop, Spark, threads or `multiprocessing` are used. Every worker is a
 real MPI process, and all data moves through MPI message passing.
 
+> **Course deliverables:**
+> 1. **Working implementation** — MPI coordinator–worker MapReduce + Presentation UI ([Quick Start](#quick-start--run-the-app-presentation-ui), Sections 1–9, 13–14).
+> 2. **Performance evaluation** — Speedup, efficiency, and scalability vs. sequential baseline ([Section 12](#12-speedup-efficiency-and-how-time-is-measured), `results/`, `graphs/`).
+> 3. **Course report** — Mapping to the three course textbooks ([Course Report: Mapping the Project to the Course Textbooks](#course-report-mapping-the-project-to-the-course-textbooks)).
+
 ---
 
 ## Quick Start — Run the App (Presentation UI)
@@ -413,3 +418,231 @@ The 41 tests cover tokenization, map, shuffle, reduce, word-safe partitioning
 MPI runs** with 1, 2 and 4 processes (static and dynamic), a missing file,
 transient-failure retry and permanent-failure reporting. MPI tests are skipped
 automatically if `mpiexec` is not available.
+
+---
+
+## Course Report: Mapping the Project to the Course Textbooks
+
+Every implementation claim below refers to source code in this repository.
+No textbook PDFs or lecture notes are stored in the repository, so this report
+names **concepts only**. It does not give chapter numbers, page numbers or
+quotations. Status means: **Implemented** (the code does it), **Partial** (the
+code shows part of the idea, with a stated limit) or **Not implemented**.
+
+### 1. Project Overview
+
+The project is a MapReduce-style **word-count** system written in Python 3
+with **mpi4py**. One MPI process (rank 0) acts as the **coordinator**; all
+other ranks are **workers**. The coordinator splits a text file into chunks,
+sends them to the workers, collects their partial word counts, merges them and
+produces one final word-frequency table. The result is checked against a
+single-process baseline (`sequential.py`), and both are timed to compute
+speedup and efficiency (`main.py`, `benchmark.py`). A small web dashboard
+(`ui_server.py` + `ui/index.html`) starts MPI jobs from the browser, and a
+`Dockerfile` packages everything.
+
+It is a teaching implementation, not Hadoop: it has no distributed file
+system, one reducer, and handles task errors but not process crashes.
+
+### 2. Distributed MapReduce Architecture
+
+**Model:** centralized coordinator–worker (master–worker), communicating only
+by MPI point-to-point messages with four tags defined in `protocol.py`
+(`TAG_TASK`, `TAG_RESULT`, `TAG_ERROR`, `TAG_TERMINATE`).
+
+| Step | Runs on | Code | What happens |
+|---|---|---|---|
+| 1. Input | rank 0 | `utils.read_text_file` | Whole file is read into memory on the coordinator. |
+| 2. Partition | rank 0 | `partitioner.split_text` | Text is cut into near-equal chunks; each cut moves to the next whitespace so no word is split. Static: 1 chunk per worker. Dynamic: `workers × chunks_per_worker` chunks. |
+| 3. Distribute | rank 0 → workers | `coordinator.run_static` / `run_dynamic` | Each chunk is wrapped as a `TaskMessage` (`make_tasks`) and sent with `TAG_TASK`. |
+| 4. Map + combine | workers | `worker.worker_loop` → `process_task` → `mapper.map_chunk` | Chunk is tokenized and counted locally with `Counter` (a combiner), so one small dictionary is returned instead of many `(word, 1)` pairs. |
+| 5. Collect | workers → rank 0 | `JobState.record_result` / `record_error` | Reply is `TAG_RESULT` (counts) or `TAG_ERROR` (exception text). Failed tasks are retried. |
+| 6. Shuffle / group | rank 0 | `reducer.shuffle_and_group` | Partial counts are grouped by word: `{apple: [2, 5]}`. |
+| 7. Reduce | rank 0 | `reducer.reduce_all` | Each word's list is summed: `{apple: 7}`. |
+| 8. Terminate | rank 0 → workers | `coordinator.terminate_workers` | `TAG_TERMINATE` ends every worker loop. |
+| 9. Validate & measure | rank 0 | `utils.compare_counts`, `JobStats` | Result is compared with the sequential baseline; phase times are recorded. |
+
+**Important for the viva — what the architecture does *not* contain:**
+- No intermediate **sort** phase. Grouping uses a hash dictionary; sorting happens only when printing the top words (`utils.print_top_words`).
+- No **key partitioning** across several reducers. There is exactly one reducer (rank 0).
+- No **distributed storage** and no **data locality**: input text travels inside MPI messages.
+- No **leader election**: rank 0 is always the coordinator.
+- Benchmarks were run on **one multi-core machine**. The code uses MPI, which can run across hosts, but no multi-node setup (hostfile) is included or tested.
+
+### 3. Mapping to Tanenbaum & van Steen – *Distributed Systems*
+
+**3.1 Centralized system architecture (master–worker / client–server).**
+*Theory:* a central component organizes work and others serve requests.
+*Project:* `coordinator.py` (rank 0) owns all scheduling and state
+(`JobState`); `worker.py` ranks only serve requests. The dashboard adds a real
+HTTP client–server layer: the browser calls `POST /api/run` on `ui_server.py`,
+which launches `mpiexec` and returns JSON. **Status: Implemented.**
+
+**3.2 Message-oriented communication (MPI).**
+*Theory:* processes exchange typed messages; the book discusses MPI as an
+example of message-oriented (transient) communication.
+*Project:* `protocol.py` defines message tags and `TypedDict` payloads;
+`comm.send` / `comm.recv` are blocking point-to-point calls; the worker
+uses the tag to decide what to do (`worker.worker_loop`). Messages are not
+stored if the receiver is absent (transient). **Status: Implemented.**
+
+**3.3 Coordination and synchronization.**
+*Theory:* processes must agree on the order of actions and avoid deadlock.
+*Project:* coordination is centralized. A strict ordering rule — the
+coordinator never sends a worker a second task before receiving its reply —
+prevents deadlock with blocking calls (`run_static`, `run_dynamic`). Shuffle
+starts only after every map task has replied, which acts as an implicit
+barrier between phases. Logical clocks, mutual exclusion and election are not
+needed and not implemented. **Status: Partial (centralized coordination only).**
+
+**3.4 Fault tolerance (failure models, recovery by redundancy in time).**
+*Theory:* distinguish failure types; mask failures, e.g. by repeating work.
+*Project:* a worker catches any exception in a task and reports it with
+`TAG_ERROR`, so the worker keeps running (`worker.worker_loop`). The coordinator
+retries up to `--max-retries` (`JobState.record_error`); in static mode the
+retry is **reassigned to a different worker**, in dynamic mode it goes to the
+back of the queue. Demos: `--simulate-failure` (transient fault) and
+`--invalid-task` (permanent fault, reported as incomplete).
+*Limits:* no timeouts or heartbeats, so a silent or crashed worker is not
+detected; a crashed MPI process aborts the whole job; a coordinator error calls
+`MPI.Abort`. **Status: Partial (task-level faults only).**
+
+**3.5 Scalability.**
+*Theory:* centralized components limit size scalability.
+*Project:* rank 0 reads, partitions, shuffles and reduces alone. The measured
+shuffle time on `large.txt` grows from 3.4 ms (p = 2) to 26.5 ms (p = 8,
+static) and 130.5 ms (p = 8, dynamic) (`results/*.csv`).
+**Status: Partial (scales to 7 workers on one machine; central bottleneck documented).**
+
+**3.6 Distribution transparency.**
+*Theory:* hide from users that work is spread over many processes.
+*Project:* the user runs one command or clicks one button and receives one
+result; partitioning and messaging are hidden. However, the user still chooses
+the number of processes (`mpiexec -n`) and the strategy.
+**Status: Partial.**
+
+*Not covered:* replication and consistency, naming services, security.
+
+### 4. Mapping to Hwang, Fox & Dongarra – *Distributed and Cloud Computing*
+
+**4.1 MapReduce programming model.**
+*Theory:* map produces intermediate key–value pairs, the runtime groups them
+by key, and reduce merges each group; a combiner reduces data locally first.
+*Project:* `mapper.map_chunk` (map + combiner), `reducer.shuffle_and_group`
+(group), `reducer.reduce_word` / `reduce_all` (reduce).
+**Status: Implemented for word count** (the map and reduce functions are
+fixed; it is not a general API that accepts user-defined functions; one reducer).
+
+**4.2 Parallel processing with message passing (MPI).**
+*Theory:* clusters run SPMD programs that communicate with MPI.
+*Project:* every rank runs the same `main.py`; `rank == 0` selects the
+coordinator role, other ranks run `worker_loop` (SPMD style). Text is
+data-parallel: independent chunks are processed at the same time.
+**Status: Implemented on one multi-core machine; multi-node cluster not tested.**
+
+**4.3 Performance metrics: speedup, efficiency, Amdahl's law.**
+*Theory:* S(p) = Tseq / Tp, E(p) = S(p) / p; the serial part limits speedup.
+*Project:* `main.print_distributed_report` computes both; `benchmark.py`
+runs p = 1, 2, 4, 8 and plots `graphs/speedup.png`, `efficiency.png`,
+`time_breakdown.png`. Measured on `large.txt` (static): S = 2.14, E = 0.27 at
+p = 8. Serial parts are partitioning, shuffle and reduce on rank 0, plus the
+coordinator not mapping (so p = 2 has only one worker). **Status: Implemented.**
+
+**4.4 Task scheduling and load balancing.**
+*Theory:* static assignment vs dynamic (work-queue) scheduling.
+*Project:* `run_static` (chunk *i* → worker *i*) and `run_dynamic`
+(task queue; first worker to reply, via `MPI.ANY_SOURCE`, gets the next
+chunk). On `large.txt`, dynamic was better at p = 4 (1.63× vs 1.55×) but worse at
+p = 8 (1.94× vs 2.14×) due to more messages and a heavier shuffle.
+**Status: Implemented.**
+
+**4.5 Data locality and distributed file systems (e.g. GFS/HDFS).**
+*Theory:* move computation to where data is stored.
+*Project:* not present. Rank 0 reads the whole file and ships text to workers
+inside messages, so the dataset must fit in rank 0's RAM. Communication cost is
+reduced only by the combiner (≈ 3–9 % of Tp on `large.txt`).
+**Status: Not implemented.**
+
+**4.6 Fault tolerance by task re-execution.**
+*Theory:* the MapReduce master re-runs failed tasks on other workers.
+*Project:* same idea as 3.4 — failed map tasks are re-executed, in static mode
+on a different worker. No worker-health monitoring. **Status: Partial.**
+
+**4.7 Virtualization for deployment.**
+*Theory:* virtual machines/containers give portable, isolated environments.
+*Project:* `Dockerfile` and `docker-compose.yml` package Python, MPICH and the
+dashboard in one container. All MPI processes run inside that single container;
+there is no multi-container or cloud deployment. **Status: Partial.**
+
+### 5. Mapping to Kuzmiakova
+
+> **Needs verification:** the exact title, edition and table of contents of the
+> Kuzmiakova textbook are **not available in this repository**. The concepts
+> below are general cloud/distributed-computing topics that this project
+> clearly demonstrates. The team must check each one against the actual book
+> (and add chapter references) before submission.
+
+**5.1 Problem decomposition and data parallelism.** The word-count problem is
+split into independent chunks that need no communication with each other
+during the map phase (`partitioner.split_text`, `mapper.map_chunk`).
+**Status: Implemented.**
+
+**5.2 Big-data processing with the MapReduce paradigm.** Datasets of
+5 MB (890,046 words) and 50 MB (8,900,124 words) are processed and validated
+against the sequential result (`generate_datasets.py`, `utils.compare_counts`).
+**Status: Partial** (moderate data size, single machine, no distributed storage).
+
+**5.3 Resource heterogeneity and utilization.** Per-worker compute times are
+recorded (`JobState.compute_per_worker`) and printed. On the test laptop the
+busiest of 3 workers took 1.23 s instead of the ideal ≈ 0.67 s because of mixed
+performance/efficiency cores; dynamic scheduling is the project's response.
+**Status: Implemented (measured and partly balanced).**
+
+**5.4 Reliability and error handling.** Task-level retry and reporting, clean
+worker termination, handling of missing/empty input (`main.run_distributed_mode`).
+**Status: Partial** (no crash recovery).
+
+**5.5 Cloud-style service access.** The dashboard exposes the job as an HTTP
+service (`/api/run`, `/api/info`, `/api/benchmarks`) and runs in a container.
+It is not deployed on a cloud platform and has no elasticity.
+**Status: Partial.**
+
+### 6. Implementation-to-Theory Mapping Table
+
+| Textbook | Concept | Project Implementation | Relevant File/Module | Implementation Status |
+|---|---|---|---|---|
+| Tanenbaum & van Steen | Centralized master–worker architecture | Rank 0 schedules and merges; ranks ≥ 1 only map | `coordinator.py`, `worker.py`, `main.py` | Implemented |
+| Tanenbaum & van Steen | Client–server interaction | Browser → `POST /api/run` → server runs `mpiexec`, returns JSON | `ui_server.py`, `ui/index.html` | Implemented (local) |
+| Tanenbaum & van Steen | Message-oriented communication (MPI) | Four tagged message types, typed payloads, blocking send/recv | `protocol.py`, `worker.py`, `coordinator.py` | Implemented |
+| Tanenbaum & van Steen | Coordination / synchronization | Send-after-reply rule prevents deadlock; shuffle waits for all map replies | `coordinator.run_static`, `run_dynamic` | Partial |
+| Tanenbaum & van Steen | Fault tolerance | `TAG_ERROR`, retry up to `max_retries`, reassignment; no crash detection | `worker.py`, `coordinator.JobState.record_error` | Partial |
+| Tanenbaum & van Steen | Scalability limits of centralization | Single-node shuffle/reduce; shuffle time grows with p | `reducer.py`, `results/*.csv` | Partial |
+| Tanenbaum & van Steen | Distribution transparency | One command / one click gives one result; user still picks p | `main.py`, `ui_server.py` | Partial |
+| Hwang, Fox & Dongarra | MapReduce model with combiner | Map + local `Counter`, group by word, sum | `mapper.py`, `reducer.py` | Implemented (word count only, 1 reducer) |
+| Hwang, Fox & Dongarra | Intermediate sort / key partitioning | Not present; hash grouping on one reducer | `reducer.shuffle_and_group` | Not implemented |
+| Hwang, Fox & Dongarra | MPI / SPMD parallel processing | Same program on all ranks; role chosen by rank | `main.run_distributed_mode` | Implemented (one machine) |
+| Hwang, Fox & Dongarra | Speedup, efficiency, Amdahl's law | S(p), E(p) computed, benchmarked and plotted | `main.py`, `benchmark.py`, `graphs/` | Implemented |
+| Hwang, Fox & Dongarra | Static vs dynamic scheduling / load balancing | Fixed assignment vs work queue with `ANY_SOURCE` | `coordinator.run_static`, `run_dynamic` | Implemented |
+| Hwang, Fox & Dongarra | Data locality / distributed file system | Rank 0 reads file and sends text in messages | `utils.read_text_file`, `coordinator.py` | Not implemented |
+| Hwang, Fox & Dongarra | Task re-execution on failure | Failed task re-sent, on another worker in static mode | `coordinator.py` | Partial |
+| Hwang, Fox & Dongarra | Virtualization / containers | Single Docker container with MPICH and dashboard | `Dockerfile`, `docker-compose.yml` | Partial |
+| Kuzmiakova *(verify)* | Problem decomposition / data parallelism | Word-safe chunking into independent tasks | `partitioner.py`, `mapper.py` | Implemented |
+| Kuzmiakova *(verify)* | Big-data processing | 5 MB / 50 MB datasets, validated vs sequential | `generate_datasets.py`, `utils.compare_counts` | Partial |
+| Kuzmiakova *(verify)* | Resource heterogeneity & utilization | Per-worker compute time recorded; dynamic queue | `coordinator.JobState`, `main.py` | Implemented |
+| Kuzmiakova *(verify)* | Reliability / error handling | Retry, reporting, clean termination, input checks | `worker.py`, `coordinator.py`, `main.py` | Partial |
+| Kuzmiakova *(verify)* | Service-based / cloud-style access | HTTP API + container; no cloud deployment | `ui_server.py`, `Dockerfile` | Partial |
+
+### 7. Conclusion
+
+The project is a working, validated example of the **MapReduce model on a
+coordinator–worker architecture with MPI message passing**. It clearly
+demonstrates task decomposition, word-safe partitioning, map with a combiner,
+grouping and reduction, static and dynamic scheduling, task-level fault
+handling, and measured speedup and efficiency. Its main gaps, compared with
+the textbook systems, are the **centralized shuffle/reduce on rank 0**, **no
+distributed storage or data locality**, **no intermediate sort or multiple
+reducers**, and **no recovery from process crashes**. The measured results
+match theory: speedup is limited by the serial work on rank 0 (Amdahl's law),
+and communication stays small because of the local combiner. Natural next
+steps would be hash-partitioned parallel reducers and failure detection with
+timeouts.
