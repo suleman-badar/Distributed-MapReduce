@@ -1,0 +1,942 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Distributed MapReduce — Presentation Dashboard</title>
+  <style>
+    :root {
+      --bg: #0b1020;
+      --surface: #121931;
+      --surface-2: #182242;
+      --border: #26335d;
+      --text: #e8eefc;
+      --muted: #9aa9d1;
+      --primary: #6366f1;
+      --primary-hover: #7c7fff;
+      --cyan: #22d3ee;
+      --green: #10b981;
+      --amber: #f59e0b;
+      --red: #ef4444;
+      --purple: #a855f7;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background: radial-gradient(circle at top right, #162044 0%, var(--bg) 55%);
+      color: var(--text);
+      min-height: 100vh;
+    }
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 18px 28px;
+      border-bottom: 1px solid var(--border);
+      background: rgba(18, 25, 49, 0.85);
+      backdrop-filter: blur(10px);
+      position: sticky;
+      top: 0;
+      z-index: 20;
+    }
+    .brand h1 {
+      margin: 0;
+      font-size: 1.25rem;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+    .brand p {
+      margin: 3px 0 0;
+      font-size: 0.82rem;
+      color: var(--muted);
+    }
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 0.8rem;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      color: var(--muted);
+    }
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--green);
+      box-shadow: 0 0 8px var(--green);
+    }
+    nav.tabs {
+      display: flex;
+      gap: 8px;
+      padding: 14px 28px 0;
+      border-bottom: 1px solid var(--border);
+      background: rgba(11, 16, 32, 0.6);
+    }
+    .tab-btn {
+      background: transparent;
+      border: none;
+      color: var(--muted);
+      padding: 10px 16px;
+      font-size: 0.9rem;
+      font-weight: 600;
+      cursor: pointer;
+      border-bottom: 2px solid transparent;
+      transition: all 0.15s ease;
+    }
+    .tab-btn:hover { color: var(--text); }
+    .tab-btn.active {
+      color: var(--cyan);
+      border-bottom-color: var(--cyan);
+    }
+    main {
+      max-width: 1360px;
+      margin: 0 auto;
+      padding: 24px 28px 48px;
+    }
+    .tab-panel { display: none; }
+    .tab-panel.active { display: block; }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: 360px 1fr;
+      gap: 20px;
+      align-items: start;
+    }
+    @media (max-width: 980px) {
+      .grid-2 { grid-template-columns: 1fr; }
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 18px 20px;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25);
+    }
+    .card h2 {
+      margin: 0 0 14px;
+      font-size: 1rem;
+      font-weight: 650;
+      color: var(--text);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .card h3 {
+      margin: 0 0 10px;
+      font-size: 0.9rem;
+      font-weight: 600;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+    label {
+      display: block;
+      font-size: 0.8rem;
+      color: var(--muted);
+      margin-bottom: 5px;
+      font-weight: 500;
+    }
+    select, input, textarea {
+      width: 100%;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 8px;
+      padding: 9px 11px;
+      font-size: 0.88rem;
+      font-family: inherit;
+      outline: none;
+    }
+    select:focus, input:focus, textarea:focus {
+      border-color: var(--primary);
+    }
+    .field { margin-bottom: 13px; }
+    .row-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+    .presets {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 14px;
+    }
+    .preset-btn {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 5px 10px;
+      border-radius: 999px;
+      font-size: 0.76rem;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .preset-btn:hover {
+      border-color: var(--cyan);
+      color: var(--cyan);
+    }
+    .run-btn {
+      width: 100%;
+      background: linear-gradient(135deg, var(--primary), #4f46e5);
+      color: #fff;
+      border: none;
+      border-radius: 10px;
+      padding: 11px 16px;
+      font-size: 0.95rem;
+      font-weight: 650;
+      cursor: pointer;
+      transition: transform 0.1s, opacity 0.15s;
+    }
+    .run-btn:hover { opacity: 0.94; }
+    .run-btn:disabled { opacity: 0.5; cursor: wait; }
+
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+    .kpi {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px 16px;
+    }
+    .kpi .label {
+      font-size: 0.74rem;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+    .kpi .val {
+      margin-top: 6px;
+      font-size: 1.45rem;
+      font-weight: 750;
+      font-variant-numeric: tabular-nums;
+    }
+    .kpi .sub {
+      margin-top: 3px;
+      font-size: 0.76rem;
+      color: var(--muted);
+    }
+    .badge {
+      display: inline-block;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 0.76rem;
+      font-weight: 700;
+    }
+    .badge-pass { background: rgba(16, 185, 129, 0.15); color: #34d399; border: 1px solid rgba(16,185,129,0.4); }
+    .badge-fail { background: rgba(239, 68, 68, 0.15); color: #f87171; border: 1px solid rgba(239,68,68,0.4); }
+    .badge-warn { background: rgba(245, 158, 11, 0.15); color: #fbbf24; border: 1px solid rgba(245,158,11,0.4); }
+
+    .stacked-bar {
+      display: flex;
+      height: 28px;
+      border-radius: 8px;
+      overflow: hidden;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      margin: 10px 0 12px;
+    }
+    .seg {
+      height: 100%;
+      transition: width 0.3s ease;
+    }
+    .legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 14px;
+      font-size: 0.8rem;
+      color: var(--muted);
+    }
+    .legend-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .swatch {
+      width: 10px;
+      height: 10px;
+      border-radius: 3px;
+    }
+    .bar-list {
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+    }
+    .bar-row {
+      display: grid;
+      grid-template-columns: 76px 1fr 78px;
+      align-items: center;
+      gap: 10px;
+      font-size: 0.84rem;
+    }
+    .bar-track {
+      height: 14px;
+      background: var(--surface-2);
+      border-radius: 999px;
+      overflow: hidden;
+    }
+    .bar-fill {
+      height: 100%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, var(--primary), var(--cyan));
+    }
+    .sub-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 18px;
+      margin-top: 18px;
+    }
+    @media (max-width: 900px) {
+      .sub-grid { grid-template-columns: 1fr; }
+    }
+    .log-box {
+      background: #080c18;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px;
+      font-family: "Cascadia Code", Consolas, monospace;
+      font-size: 0.79rem;
+      line-height: 1.5;
+      max-height: 270px;
+      overflow-y: auto;
+      white-space: pre-wrap;
+    }
+    .log-err { color: #f87171; }
+    .log-warn { color: #fbbf24; }
+    .log-ok { color: #6ee7b7; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.84rem;
+    }
+    th, td {
+      text-align: left;
+      padding: 8px 10px;
+      border-bottom: 1px solid var(--border);
+    }
+    th {
+      color: var(--muted);
+      font-weight: 600;
+      font-size: 0.76rem;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+    td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+    .chart-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 18px;
+      margin-bottom: 20px;
+    }
+    @media (max-width: 960px) {
+      .chart-grid { grid-template-columns: 1fr; }
+    }
+    .svg-wrap svg {
+      width: 100%;
+      height: auto;
+      display: block;
+    }
+    .gallery {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+      gap: 16px;
+      margin-top: 14px;
+    }
+    .gallery figure {
+      margin: 0;
+      background: #fff;
+      border-radius: 10px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+    }
+    .gallery img {
+      width: 100%;
+      display: block;
+    }
+    .gallery figcaption {
+      background: var(--surface-2);
+      color: var(--text);
+      padding: 8px 12px;
+      font-size: 0.8rem;
+      font-weight: 600;
+    }
+    .arch-box {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 16px;
+      margin-top: 16px;
+    }
+    .phase-card {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px;
+    }
+    .phase-num {
+      display: inline-block;
+      width: 26px;
+      height: 26px;
+      line-height: 26px;
+      text-align: center;
+      border-radius: 50%;
+      background: var(--primary);
+      color: #fff;
+      font-weight: 700;
+      font-size: 0.8rem;
+      margin-right: 8px;
+    }
+    .muted { color: var(--muted); font-size: 0.85rem; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <h1>Distributed MapReduce (Python + MPI)</h1>
+      <p>Interactive Presentation Dashboard &amp; Coordinator Fault-Tolerance Demo</p>
+    </div>
+    <div class="status-pill" id="env-pill">
+      <span class="dot"></span>
+      <span id="env-text">Connecting to local MPI runtime...</span>
+    </div>
+  </header>
+
+  <nav class="tabs">
+    <button class="tab-btn active" data-tab="live">Live Runner &amp; Fault Demo</button>
+    <button class="tab-btn" data-tab="benchmarks">Static vs Dynamic Benchmarks</button>
+    <button class="tab-btn" data-tab="architecture">Architecture &amp; Protocol</button>
+  </nav>
+
+  <main>
+    <!-- TAB 1: LIVE RUNNER -->
+    <section id="tab-live" class="tab-panel active">
+      <div class="grid-2">
+        <div class="card">
+          <h2>Run Configuration</h2>
+          <h3>Quick Demo Presets</h3>
+          <div class="presets">
+            <button class="preset-btn" onclick="applyPreset('static4')">Static p=4 (Medium)</button>
+            <button class="preset-btn" onclick="applyPreset('dynamic4')">Dynamic p=4 (Medium)</button>
+            <button class="preset-btn" onclick="applyPreset('transient')">Transient Fault + Retry</button>
+            <button class="preset-btn" onclick="applyPreset('permanent')">Permanent Fault</button>
+            <button class="preset-btn" onclick="applyPreset('single')">p=1 Coordinator-Only</button>
+          </div>
+
+          <div class="field">
+            <label for="dataset">Dataset</label>
+            <select id="dataset"></select>
+          </div>
+
+          <div class="field">
+            <label for="custom-text">Custom Text Override (optional — overrides dataset)</label>
+            <textarea id="custom-text" rows="3" placeholder="Leave empty to use selected dataset, or paste custom text to test live..."></textarea>
+          </div>
+
+          <div class="row-2">
+            <div class="field">
+              <label for="processes">MPI Processes (p)</label>
+              <select id="processes">
+                <option value="1">1 (Coordinator-only)</option>
+                <option value="2">2 (1 Coordinator + 1 Worker)</option>
+                <option value="4" selected>4 (1 Coordinator + 3 Workers)</option>
+                <option value="8">8 (1 Coordinator + 7 Workers)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="strategy">Scheduling Strategy</label>
+              <select id="strategy">
+                <option value="static" selected>static (1 chunk/worker)</option>
+                <option value="dynamic">dynamic (work-stealing queue)</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="row-2">
+            <div class="field">
+              <label for="chunks-per-worker">Chunks / Worker (dynamic)</label>
+              <input id="chunks-per-worker" type="number" min="1" max="32" value="4" />
+            </div>
+            <div class="field">
+              <label for="max-retries">Max Retries</label>
+              <input id="max-retries" type="number" min="0" max="10" value="2" />
+            </div>
+          </div>
+
+          <div class="row-2">
+            <div class="field">
+              <label for="simulate-failure">Simulate Failure (task IDs)</label>
+              <input id="simulate-failure" type="text" placeholder="e.g. 0,2" />
+            </div>
+            <div class="field">
+              <label for="invalid-task">Invalid Task (permanent fault)</label>
+              <input id="invalid-task" type="text" placeholder="e.g. 1" />
+            </div>
+          </div>
+
+          <button id="run-btn" class="run-btn" onclick="runJob()">Run Distributed MapReduce</button>
+        </div>
+
+        <div>
+          <div class="kpi-grid">
+            <div class="kpi">
+              <div class="label">Distributed Time (Tp)</div>
+              <div class="val" id="kpi-tp">—</div>
+              <div class="sub" id="kpi-strategy">Ready to run</div>
+            </div>
+            <div class="kpi">
+              <div class="label">Sequential Time (Tseq)</div>
+              <div class="val" id="kpi-tseq">—</div>
+              <div class="sub" id="kpi-words">—</div>
+            </div>
+            <div class="kpi">
+              <div class="label">Speedup S(p)</div>
+              <div class="val" id="kpi-speedup">—</div>
+              <div class="sub" id="kpi-eff">Efficiency: —</div>
+            </div>
+            <div class="kpi">
+              <div class="label">Validation &amp; Faults</div>
+              <div class="val" id="kpi-correct">—</div>
+              <div class="sub" id="kpi-faults">Retries: — | Failed: —</div>
+            </div>
+          </div>
+
+          <div class="card">
+            <h2>Execution Phase Breakdown <span class="muted" id="phase-total-label"></span></h2>
+            <div class="stacked-bar" id="phase-bar"></div>
+            <div class="legend" id="phase-legend"></div>
+          </div>
+
+          <div class="sub-grid">
+            <div class="card">
+              <h2>Per-Worker Compute Time</h2>
+              <div id="worker-bars" class="bar-list">
+                <p class="muted">Run a job with p &ge; 2 to inspect per-worker load balance.</p>
+              </div>
+            </div>
+
+            <div class="card">
+              <h2>Top 10 Word Frequencies</h2>
+              <div id="top-words-wrap">
+                <p class="muted">Run a job to view top word counts.</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="card" style="margin-top: 18px;">
+            <h2>Coordinator Event Log (Rank 0)</h2>
+            <div id="coord-log" class="log-box">Waiting for execution...</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: BENCHMARKS -->
+    <section id="tab-benchmarks" class="tab-panel">
+      <div class="card" style="margin-bottom: 18px; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px;">
+        <div>
+          <h2 style="margin-bottom:4px;">Static vs Dynamic Benchmark Results</h2>
+          <span class="muted">Loaded from <code>results/benchmark_results.csv</code> &amp; <code>results/benchmark_results_dynamic.csv</code></span>
+        </div>
+        <div style="min-width:220px;">
+          <label for="bench-dataset">Filter Dataset</label>
+          <select id="bench-dataset" onchange="renderBenchmarks()">
+            <option value="large.txt" selected>large.txt (50 MB)</option>
+            <option value="medium.txt">medium.txt (5 MB)</option>
+            <option value="small.txt">small.txt (374 B)</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="chart-grid">
+        <div class="card svg-wrap">
+          <h2>Execution Time (Tp) vs Processes</h2>
+          <div id="chart-time"></div>
+        </div>
+        <div class="card svg-wrap">
+          <h2>Speedup S(p) vs Ideal Linear</h2>
+          <div id="chart-speedup"></div>
+        </div>
+      </div>
+
+      <div class="card" style="margin-bottom: 18px; overflow-x:auto;">
+        <h2>Detailed Benchmark Table</h2>
+        <div id="bench-table-wrap"></div>
+      </div>
+
+      <div class="card">
+        <h2>Generated Matplotlib Analysis Graphs</h2>
+        <div class="gallery" id="graph-gallery"></div>
+      </div>
+    </section>
+
+    <!-- TAB 3: ARCHITECTURE -->
+    <section id="tab-architecture" class="tab-panel">
+      <div class="card" style="margin-bottom: 18px;">
+        <h2>Coordinator–Worker MPI Architecture (Rank 0 &harr; Ranks 1..N)</h2>
+        <svg viewBox="0 0 920 280" style="width:100%; height:auto; background:#0b1020; border-radius:10px; border:1px solid #26335d;">
+          <defs>
+            <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#22d3ee" />
+            </marker>
+            <marker id="arrow-amber" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#f59e0b" />
+            </marker>
+          </defs>
+          <!-- Coordinator -->
+          <rect x="275" y="18" width="370" height="84" rx="12" fill="#182242" stroke="#6366f1" stroke-width="2" />
+          <text x="460" y="44" text-anchor="middle" fill="#e8eefc" font-size="15" font-weight="700">Rank 0: COORDINATOR (coordinator.py)</text>
+          <text x="460" y="66" text-anchor="middle" fill="#9aa9d1" font-size="12">1. Partition text &rarr; 2. Schedule (Static / Dynamic) &amp; Retry</text>
+          <text x="460" y="85" text-anchor="middle" fill="#9aa9d1" font-size="12">3. Shuffle / Group &rarr; 4. Reduce &rarr; 5. Validate vs Sequential</text>
+
+          <!-- Arrows -->
+          <line x1="340" y1="102" x2="170" y2="175" stroke="#22d3ee" stroke-width="2" marker-end="url(#arrow)" />
+          <line x1="460" y1="102" x2="460" y2="175" stroke="#22d3ee" stroke-width="2" marker-end="url(#arrow)" />
+          <line x1="580" y1="102" x2="750" y2="175" stroke="#22d3ee" stroke-width="2" marker-end="url(#arrow)" />
+
+          <line x1="190" y1="175" x2="360" y2="102" stroke="#f59e0b" stroke-width="2" stroke-dasharray="5,4" marker-end="url(#arrow-amber)" />
+          <line x1="480" y1="175" x2="480" y2="102" stroke="#f59e0b" stroke-width="2" stroke-dasharray="5,4" marker-end="url(#arrow-amber)" />
+          <line x1="770" y1="175" x2="600" y2="102" stroke="#f59e0b" stroke-width="2" stroke-dasharray="5,4" marker-end="url(#arrow-amber)" />
+
+          <text x="200" y="132" fill="#22d3ee" font-size="11" font-weight="600">TAG_TASK / TAG_TERMINATE</text>
+          <text x="645" y="132" fill="#f59e0b" font-size="11" font-weight="600">TAG_RESULT / TAG_ERROR</text>
+
+          <!-- Workers -->
+          <rect x="60" y="180" width="220" height="74" rx="10" fill="#121931" stroke="#22d3ee" stroke-width="1.5" />
+          <text x="170" y="210" text-anchor="middle" fill="#e8eefc" font-size="14" font-weight="700">Rank 1: Worker</text>
+          <text x="170" y="232" text-anchor="middle" fill="#9aa9d1" font-size="12">map_chunk() + local combiner</text>
+
+          <rect x="350" y="180" width="220" height="74" rx="10" fill="#121931" stroke="#22d3ee" stroke-width="1.5" />
+          <text x="460" y="210" text-anchor="middle" fill="#e8eefc" font-size="14" font-weight="700">Rank 2: Worker</text>
+          <text x="460" y="232" text-anchor="middle" fill="#9aa9d1" font-size="12">map_chunk() + local combiner</text>
+
+          <rect x="640" y="180" width="220" height="74" rx="10" fill="#121931" stroke="#22d3ee" stroke-width="1.5" />
+          <text x="750" y="210" text-anchor="middle" fill="#e8eefc" font-size="14" font-weight="700">Rank 3..N: Worker</text>
+          <text x="750" y="232" text-anchor="middle" fill="#9aa9d1" font-size="12">map_chunk() + local combiner</text>
+        </svg>
+      </div>
+
+      <div class="arch-box">
+        <div class="phase-card">
+          <h3><span class="phase-num">1</span>Static Scheduling</h3>
+          <p class="muted">Round-based: sends at most 1 chunk per worker, receives all replies, and reassigns any failed task to a <strong>different</strong> worker in the next round using cyclic offset.</p>
+        </div>
+        <div class="phase-card">
+          <h3><span class="phase-num">2</span>Dynamic Work-Stealing</h3>
+          <p class="muted">Splits text into <code>workers &times; chunks_per_worker</code> tasks in a <code>deque</code>. Uses <code>MPI.ANY_SOURCE</code> to feed whichever worker finishes first; failed retries go to the back of the queue.</p>
+        </div>
+        <div class="phase-card">
+          <h3><span class="phase-num">3</span>Fault Tolerance</h3>
+          <p class="muted"><code>JobState.record_error</code> distinguishes transient faults (<code>simulate_failure</code> cleared on retry) from permanent faults (<code>text=None</code> fails until <code>max_retries</code> exhausted).</p>
+        </div>
+        <div class="phase-card">
+          <h3><span class="phase-num">4</span>Deadlock Freedom</h3>
+          <p class="muted">Blocking <code>comm.send</code> / <code>comm.recv</code> never deadlocks because Rank 0 never sends a second task to a worker before receiving its reply, and always sends <code>TAG_TERMINATE</code> on exit.</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    let benchData = null;
+
+    document.querySelectorAll('.tab-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+        document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+        btn.classList.add('active');
+        document.getElementById('tab-' + btn.dataset.tab).classList.add('active');
+      });
+    });
+
+    function fmtMs(sec) {
+      if (sec === null || sec === undefined) return '—';
+      const ms = sec * 1000;
+      if (ms >= 1000) return (sec).toFixed(3) + ' s';
+      return ms.toFixed(2) + ' ms';
+    }
+
+    function applyPreset(name) {
+      document.getElementById('custom-text').value = '';
+      document.getElementById('dataset').value = 'datasets/medium.txt';
+      document.getElementById('simulate-failure').value = '';
+      document.getElementById('invalid-task').value = '';
+      document.getElementById('max-retries').value = 2;
+      document.getElementById('chunks-per-worker').value = 4;
+
+      if (name === 'static4') {
+        document.getElementById('processes').value = '4';
+        document.getElementById('strategy').value = 'static';
+      } else if (name === 'dynamic4') {
+        document.getElementById('processes').value = '4';
+        document.getElementById('strategy').value = 'dynamic';
+      } else if (name === 'transient') {
+        document.getElementById('processes').value = '4';
+        document.getElementById('strategy').value = 'static';
+        document.getElementById('simulate-failure').value = '0,2';
+      } else if (name === 'permanent') {
+        document.getElementById('processes').value = '4';
+        document.getElementById('strategy').value = 'dynamic';
+        document.getElementById('invalid-task').value = '5';
+        document.getElementById('max-retries').value = 2;
+      } else if (name === 'single') {
+        document.getElementById('dataset').value = 'datasets/small.txt';
+        document.getElementById('processes').value = '1';
+        document.getElementById('strategy').value = 'static';
+      }
+      runJob();
+    }
+
+    async function loadInitial() {
+      const infoRes = await fetch('/api/info');
+      const info = await infoRes.json();
+      const sel = document.getElementById('dataset');
+      sel.innerHTML = '';
+      info.datasets.forEach(d => {
+        const opt = document.createElement('option');
+        opt.value = d.path;
+        const sizeLabel = d.size_bytes >= 1048576
+          ? (d.size_bytes / 1048576).toFixed(1) + ' MB'
+          : d.size_bytes + ' B';
+        opt.textContent = `${d.name} (${sizeLabel})`;
+        if (d.name === 'medium.txt') opt.selected = true;
+        sel.appendChild(opt);
+      });
+
+      const envText = document.getElementById('env-text');
+      envText.textContent = info.mpiexec
+        ? `MPI Ready · ${info.cpu_count} CPU cores`
+        : 'mpiexec not found';
+
+      const benchRes = await fetch('/api/benchmarks');
+      benchData = await benchRes.json();
+      renderBenchmarks();
+      renderGallery();
+    }
+
+    async function runJob() {
+      const btn = document.getElementById('run-btn');
+      btn.disabled = true;
+      btn.textContent = 'Running MPI Job...';
+      document.getElementById('coord-log').textContent = 'Launching mpiexec...';
+
+      try {
+        const res = await fetch('/api/run', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            dataset: document.getElementById('dataset').value,
+            custom_text: document.getElementById('custom-text').value,
+            processes: Number(document.getElementById('processes').value),
+            strategy: document.getElementById('strategy').value,
+            chunks_per_worker: Number(document.getElementById('chunks-per-worker').value),
+            max_retries: Number(document.getElementById('max-retries').value),
+            simulate_failure: document.getElementById('simulate-failure').value,
+            invalid_task: document.getElementById('invalid-task').value,
+          }),
+        });
+        const data = await res.json();
+        if (data.error) {
+          document.getElementById('coord-log').innerHTML = `<span class="log-err">Error: ${data.error}</span>`;
+          return;
+        }
+        renderRunResult(data);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Run Distributed MapReduce';
+      }
+    }
+
+    function renderRunResult(data) {
+      const s = data.summary;
+      if (!s) {
+        document.getElementById('coord-log').textContent = data.raw_output || 'No output returned.';
+        return;
+      }
+
+      document.getElementById('kpi-tp').textContent = fmtMs(s.total_time);
+      document.getElementById('kpi-strategy').textContent =
+        `p=${s.processes} · ${s.strategy} · ${s.num_tasks} task(s)`;
+
+      document.getElementById('kpi-tseq').textContent = fmtMs(s.sequential_time);
+      document.getElementById('kpi-words').textContent =
+        `${s.num_words.toLocaleString()} words · ${s.unique_words.toLocaleString()} unique`;
+
+      if (s.sequential_time && s.total_time > 0) {
+        const sp = s.sequential_time / s.total_time;
+        const eff = sp / s.processes;
+        document.getElementById('kpi-speedup').textContent = sp.toFixed(2) + '×';
+        document.getElementById('kpi-eff').textContent = `Efficiency: ${(eff * 100).toFixed(1)}%`;
+      } else {
+        document.getElementById('kpi-speedup').textContent = '—';
+        document.getElementById('kpi-eff').textContent = 'Efficiency: —';
+      }
+
+      const failCount = Object.keys(s.failed_tasks || {}).length;
+      const badge = s.correct
+        ? '<span class="badge badge-pass">PASS</span>'
+        : '<span class="badge badge-fail">MISMATCH</span>';
+      document.getElementById('kpi-correct').innerHTML = badge;
+      document.getElementById('kpi-faults').textContent =
+        `Retries: ${s.retries} | Failed: ${failCount}`;
+
+      // Phase breakdown bar
+      const phases = [
+        { name: 'Partition', val: s.partition_time, color: '#6366f1' },
+        { name: 'Map Compute', val: s.compute_time, color: '#10b981' },
+        { name: 'Comm / Wait', val: s.communication_time, color: '#f59e0b' },
+        { name: 'Shuffle', val: s.shuffle_time, color: '#22d3ee' },
+        { name: 'Reduce', val: s.reduce_time, color: '#a855f7' },
+      ];
+      const totalPhase = phases.reduce((acc, p) => acc + p.val, 0) || 1e-9;
+      document.getElementById('phase-total-label').textContent = `Total: ${fmtMs(s.total_time)}`;
+      document.getElementById('phase-bar').innerHTML = phases.map(p =>
+        `<div class="seg" style="width:${(p.val / totalPhase) * 100}%; background:${p.color};" title="${p.name}: ${fmtMs(p.val)}"></div>`
+      ).join('');
+      document.getElementById('phase-legend').innerHTML = phases.map(p =>
+        `<span class="legend-item"><span class="swatch" style="background:${p.color}"></span>${p.name}: <strong>${fmtMs(p.val)}</strong></span>`
+      ).join('');
+
+      // Per-worker bars
+      const workerWrap = document.getElementById('worker-bars');
+      if (data.worker_times && data.worker_times.length > 0) {
+        const maxW = Math.max(...data.worker_times.map(w => w.time_ms), 0.001);
+        workerWrap.innerHTML = data.worker_times.map(w => `
+          <div class="bar-row">
+            <span>Rank ${w.rank}</span>
+            <div class="bar-track"><div class="bar-fill" style="width:${(w.time_ms / maxW) * 100}%"></div></div>
+            <span style="text-align:right; font-variant-numeric:tabular-nums;">${w.time_str}</span>
+          </div>
+        `).join('');
+      } else {
+        workerWrap.innerHTML = '<p class="muted">Coordinator-only mode (no worker ranks).</p>';
+      }
+
+      // Top words
+      const twWrap = document.getElementById('top-words-wrap');
+      if (data.top_words && data.top_words.length > 0) {
+        twWrap.innerHTML = `<table>
+          <thead><tr><th>#</th><th>Word</th><th class="num">Count</th></tr></thead>
+          <tbody>${data.top_words.map(w =>
+            `<tr><td>${w.rank}</td><td><code>${w.word}</code></td><td class="num">${w.count.toLocaleString()}</td></tr>`
+          ).join('')}</tbody></table>`;
+      } else {
+        twWrap.innerHTML = '<p class="muted">No words counted.</p>';
+      }
+
+      // Coordinator logs
+      const logBox = document.getElementById('coord-log');
+      if (data.coordinator_logs && data.coordinator_logs.length > 0) {
+        logBox.innerHTML = data.coordinator_logs.map(line => {
+          if (line.includes('ERROR') || line.includes('FAILED')) return `<div class="log-err">${line}</div>`;
+          if (line.includes('retrying') || line.includes('reassigning')) return `<div class="log-warn">${line}</div>`;
+          return `<div class="log-ok">${line}</div>`;
+        }).join('');
+      } else {
+        logBox.textContent = data.raw_output || 'Completed.';
+      }
+    }
+
+    function renderLineSvg(containerId, seriesList, yLabel, idealLine = false) {
+      const w = 520, h = 250, padL = 52, padR = 20, padT = 20, padB = 36;
+      const plotW = w - padL - padR, plotH = h - padT - padB;
+      const xs = [1, 2, 4, 8];
+      const allY = seriesList.flatMap(s => s.points.map(p => p.y));
+      if (idealLine) allY.push(8);
+      const maxY = Math.max(...allY, 0.001) * 1.1;
+
+      const xPos = x => padL + (xs.indexOf(x) / (xs.length - 1)) * plotW;
+      const yPos = y => padT + plotH - (y / maxY) * plotH;
+
+      let svg = `<svg viewBox="0 0 ${w} ${h}">`;
+      // Grid lines
+      for (let i = 0; i <= 4; i++) {
+        const yVal = (maxY / 4) * i;
+        const yy = yPos(yVal);
+        svg += `<line x1="${padL}" y1="${yy}" x2="${w - padR}" y2="${yy}" stroke="#26335d" stroke-dasharray="3,3"/>`;
+        svg += `<text x="${padL - 8}" y="${yy + 4}" text-anchor="end" fill="#9aa9d1" font-size="11">${yVal.toFixed(2)}</text>`;
+      }
+      xs.forEach(x => {
+        const xx = xPos(x);
+        svg += `<text x="${xx}" y="${h - 12}" text-anchor="middle" fill="#9aa9d1" font-size="11">p=${x}</text>`;
+      });
+
+      if (idealLine) {
+        const pts = xs.map(x => `${xPos(x)},${yPos(x)}`).join(' ');
+        svg += `<polyline fill="none" stroke="#475569" stroke-width="1.5" stroke-dasharray="5,4" points="${pts}"/>`;
+      }
+
+      seriesList.forEach(s => {
+        const pts = s.points.map(p => `${xPos(p.x)},${yPos(p.y)}`).join(' ');
+        svg += `<polyline fill="none" stroke="${s.color}" stroke-width="2.5" points="${pts}"/>`;
+        s.points.forEach(p => {
+          svg += `<circle cx="${xPos(p.x)}" cy="${yPos(p.y)}" r="4" fill="${s.color}"/>`;
+        });
+      });
+
+      svg += `<text x="${padL}" y="14" fill="#9aa9d1" font-size="11">${yLabel}</text>`;
+      svg += `</svg>`;
+      const legend = seriesList.map(s =>
+        `<span class="legend-item"><span class="swatch" style="background:${s.color}"></span>${s.name}</span>`
+      ).join('');
+      document.getElementById(containerId).innerHTML = svg + `<div class="legend" style="margin-top:8px;">${legend}</div>`;
+    }
+
+    function renderBenchmarks() {
+      if (!benchData) return;
+      const ds = document.getElementById('bench-dataset').value;
+      const st = benchData.static.filter(r => r.dataset === ds);
+      const dy = benchData.dynamic.filter(r => r.dataset === ds);
+
+      renderLineSvg('chart-time', [
+        { name: 'Static Tp (s)', color: '#6366f1', points: st.map(r => ({ x: r.processes, y: r.distributed_time })) },
+        { name: 'Dynamic Tp (s)', color: '#22d3ee', points: dy.map(r => ({ x: r.processes, y: r.distributed_time })) },
+      ], 'Time (seconds)');
+
+      renderLineSvg('chart-speedup', [
+        { name: 'Static S(p)', color: '#10b981', points: st.map(r => ({ x: r.processes, y: r.speedup })) },
+        { name: 'Dynamic S(p)', color: '#f59e0b', points: dy.map(r => ({ x: r.processes, y: r.speedup })) },
+      ], 'Speedup (×)', true);
+
+      const combined = [...st, ...dy].sort((a, b) => a.processes - b.processes || a.strategy.localeCompare(b.strategy));
+      document.getElementById('bench-table-wrap').innerHTML = `<table>
+        <thead><tr>
+          <th>Strategy</th><th class="num">p</th><th class="num">Tseq (s)</th>
+          <th class="num">Tp (s)</th><th class="num">Compute (s)</th>
+          <th class="num">Comm (s)</th><th class="num">Shuffle (s)</th>
+          <th class="num">Speedup</th><th class="num">Efficiency</th>
+        </tr></thead>
+        <tbody>${combined.map(r => `<tr>
+          <td><strong>${r.strategy}</strong></td>
+          <td class="num">${r.processes}</td>
+          <td class="num">${r.sequential_time.toFixed(4)}</td>
+          <td class="num">${r.distributed_time.toFixed(4)}</td>
+          <td class="num">${r.compute_time.toFixed(4)}</td>
+          <td class="num">${r.communication_time.toFixed(4)}</td>
+          <td class="num">${r.shuffle_time.toFixed(4)}</td>
+          <td class="num">${r.speedup.toFixed(2)}×</td>
+          <td class="num">${(r.efficiency * 100).toFixed(1)}%</td>
+        </tr>`).join('')}</tbody></table>`;
+    }
+
+    function renderGallery() {
+      if (!benchData) return;
+      const all = [
+        ...benchData.static_graphs.map(u => ({ url: u, label: 'Static: ' + u.split('/').pop() })),
+        ...benchData.dynamic_graphs.map(u => ({ url: u, label: 'Dynamic: ' + u.split('/').pop() })),
+      ];
+      document.getElementById('graph-gallery').innerHTML = all.map(g =>
+        `<figure><img src="${g.url}" alt="${g.label}" loading="lazy"/><figcaption>${g.label}</figcaption></figure>`
+      ).join('');
+    }
+
+    loadInitial();
+  </script>
+</body>
+</html>
