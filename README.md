@@ -11,6 +11,59 @@ real MPI process, and all data moves through MPI message passing.
 
 ---
 
+## Quick Start — Run the App (Presentation UI)
+
+The easiest way to run and present this project is through the **Presentation Dashboard** (`http://127.0.0.1:8765`), where you can run distributed MPI jobs, test static vs. dynamic scheduling, trigger fault-tolerance demos, paste custom text, and view benchmark graphs directly from the browser.
+
+### Option A: Run with Docker (Recommended — Zero Local MPI Setup)
+
+Works identically on Windows, macOS, and Linux:
+
+```bash
+docker compose up --build
+```
+
+Or using plain Docker:
+
+```bash
+docker build -t distributed-mapreduce .
+docker run --rm -p 8765:8765 distributed-mapreduce
+```
+
+Then open **http://127.0.0.1:8765** in your browser.
+
+### Option B: Run Natively (Linux / macOS / Windows)
+
+* **Linux (Ubuntu/Debian)**:
+  ```bash
+  sudo apt update && sudo apt install -y mpich libmpich-dev python3 python3-venv python3-dev
+  python3 -m venv .venv && source .venv/bin/activate
+  pip install -r requirements.txt
+  python ui_server.py
+  ```
+
+* **macOS**:
+  ```bash
+  brew install mpich python@3.12
+  python3.12 -m venv .venv && source .venv/bin/activate
+  pip install -r requirements.txt
+  python ui_server.py
+  ```
+
+* **Windows (PowerShell)**:
+  ```powershell
+  winget install --id Python.Python.3.12 -s winget --accept-package-agreements --accept-source-agreements
+  winget install --id Microsoft.msmpi -s winget --accept-package-agreements --accept-source-agreements
+  py -3.12 -m venv .venv-win
+  .\.venv-win\Scripts\pip.exe install -r requirements.txt
+  $env:PATH = "C:\Program Files\Microsoft MPI\Bin;$env:PATH"
+  .\.venv-win\Scripts\python.exe ui_server.py
+  ```
+
+Then open **http://127.0.0.1:8765** in your browser.
+
+---
+
 ## 1. What the project does
 
 1. Reads a text file (the *dataset*).
@@ -360,59 +413,3 @@ The 41 tests cover tokenization, map, shuffle, reduce, word-safe partitioning
 MPI runs** with 1, 2 and 4 processes (static and dynamic), a missing file,
 transient-failure retry and permanent-failure reporting. MPI tests are skipped
 automatically if `mpiexec` is not available.
-
-## 15. Presentation UI & Docker (Run on Any System)
-
-### Option A: Docker (Recommended — Zero Local MPI Setup)
-
-Works identically on Windows, macOS, and Linux:
-
-```bash
-docker compose up --build
-```
-
-Or with plain Docker CLI:
-
-```bash
-docker build -t distributed-mapreduce .
-docker run --rm -p 8765:8765 distributed-mapreduce
-```
-
-Then open **http://127.0.0.1:8765** in your browser.
-
-To run tests or CLI commands inside the container:
-
-```bash
-docker run --rm distributed-mapreduce pytest -v tests/
-docker run --rm distributed-mapreduce mpiexec -n 4 python main.py --mode distributed --input datasets/medium.txt
-```
-
-### Option B: Native Run (Linux / macOS / Windows)
-
-1. **Linux (Ubuntu/Debian)**:
-   ```bash
-   sudo apt update && sudo apt install -y mpich libmpich-dev python3 python3-venv python3-dev
-   python3 -m venv .venv && source .venv/bin/activate
-   pip install -r requirements.txt
-   python ui_server.py
-   ```
-
-2. **macOS**:
-   ```bash
-   brew install mpich python@3.12
-   python3.12 -m venv .venv && source .venv/bin/activate
-   pip install -r requirements.txt
-   python ui_server.py
-   ```
-
-3. **Windows (PowerShell)**:
-   ```powershell
-   winget install --id Python.Python.3.12 -s winget --accept-package-agreements --accept-source-agreements
-   winget install --id Microsoft.msmpi -s winget --accept-package-agreements --accept-source-agreements
-   py -3.12 -m venv .venv-win
-   .\.venv-win\Scripts\pip.exe install -r requirements.txt
-   $env:PATH = "C:\Program Files\Microsoft MPI\Bin;$env:PATH"
-   .\.venv-win\Scripts\python.exe ui_server.py
-   ```
-
-Then open **http://127.0.0.1:8765** in your browser.
