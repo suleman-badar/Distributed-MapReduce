@@ -316,9 +316,10 @@ class DashboardHandler(BaseHTTPRequestHandler):
 
 
 def main() -> None:
+    host = os.environ.get("HOST", "127.0.0.1")
     port = int(os.environ.get("PORT", DEFAULT_PORT))
-    server = ThreadingHTTPServer(("127.0.0.1", port), DashboardHandler)
-    print(f"Distributed MapReduce Presentation UI running at http://127.0.0.1:{port}", flush=True)
+    server = ThreadingHTTPServer((host, port), DashboardHandler)
+    print(f"Distributed MapReduce Presentation UI running at http://{host}:{port}", flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
