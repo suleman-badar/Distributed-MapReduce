@@ -13,10 +13,6 @@ All rows are saved to a CSV file and the graphs are drawn from that CSV.
 Nothing is hard-coded: every number comes from an actual run.
 """
 
-from __future__ import annotations
-
-import argparse
-from collections.abc import Callable, Sequence
 import csv
 import json
 import os
@@ -24,59 +20,21 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from typing import TYPE_CHECKING, Any, Literal, Optional, TypedDict
 
-from protocol import RunSummary
 from sequential import sequential_word_count
 from utils import format_bytes, print_heading, print_table, read_text_file
 
-if TYPE_CHECKING:
-    from matplotlib.axes import Axes
-    from matplotlib.figure import Figure
+PROJECT_DIR = os.path.dirname(os.path.abspath(__file__))
 
-PROJECT_DIR: str = os.path.dirname(os.path.abspath(__file__))
-
-CSV_COLUMNS: list[str] = [
+CSV_COLUMNS = [
     "dataset", "size_bytes", "num_words", "unique_words", "processes", "workers",
     "strategy", "repeats", "sequential_time", "distributed_time",
     "partition_time", "compute_time", "communication_time", "shuffle_time",
     "reduce_time", "speedup", "efficiency", "correct",
 ]
 
-MetricKey = Literal["speedup", "efficiency"]
-PhaseKey = Literal[
-    "partition_time",
-    "compute_time",
-    "communication_time",
-    "shuffle_time",
-    "reduce_time",
-]
 
-
-class BenchmarkRow(TypedDict):
-    """One row of `results/benchmark_results*.csv`."""
-
-    dataset: str
-    size_bytes: int
-    num_words: int
-    unique_words: int
-    processes: int
-    workers: int
-    strategy: str
-    repeats: int
-    sequential_time: float
-    distributed_time: float
-    partition_time: float
-    compute_time: float
-    communication_time: float
-    shuffle_time: float
-    reduce_time: float
-    speedup: float
-    efficiency: float
-    correct: bool
-
-
-def find_mpiexec(explicit: Optional[str] = None) -> str:
+def find_mpiexec(explicit=None):
     """Prefer the mpiexec next to this Python (virtualenv), then the PATH."""
     if explicit:
         return explicit
@@ -90,12 +48,7 @@ def find_mpiexec(explicit: Optional[str] = None) -> str:
     return found
 
 
-def run_distributed_once(
-    mpiexec: str,
-    processes: int,
-    dataset: str,
-    args: argparse.Namespace,
-) -> RunSummary:
+def run_distributed_once(mpiexec, processes, dataset, args):
     """Launch one MPI job and return the statistics it wrote to JSON."""
     handle, json_path = tempfile.mkstemp(suffix=".json")
     os.close(handle)
@@ -114,16 +67,15 @@ def run_distributed_once(
             raise RuntimeError(
                 f"MPI run failed (p={processes}, {dataset}):\n{completed.stderr}")
         with open(json_path, encoding="utf-8") as json_file:
-            summary: RunSummary = json.load(json_file)
-            return summary
+            return json.load(json_file)
     finally:
         os.remove(json_path)
 
 
-def run_benchmark(args: argparse.Namespace) -> int:
+def run_benchmark(args):
     mpiexec = find_mpiexec(args.mpiexec)
     cpu_count = os.cpu_count() or 1
-    rows: list[BenchmarkRow] = []
+    rows = []
 
     print_heading("Benchmark")
     print(f"  mpiexec    : {mpiexec}")
@@ -137,8 +89,7 @@ def run_benchmark(args: argparse.Namespace) -> int:
         size_bytes = len(text.encode("utf-8"))
 
         # ---- Sequential baseline ----------------------------------------
-        times: list[float] = []
-        seq_counts: dict[str, int] = {}
+        times = []
         for _ in range(args.repeats):
             seq_counts, elapsed = sequential_word_count(text)
             times.append(elapsed)
@@ -154,7 +105,7 @@ def run_benchmark(args: argparse.Namespace) -> int:
             stats = run_distributed_once(mpiexec, processes, dataset, args)
             tp = stats["total_time"]
             speedup = seq_time / tp if tp > 0 else 0.0
-            row: BenchmarkRow = {
+            row = {
                 "dataset": os.path.basename(dataset),
                 "size_bytes": size_bytes,
                 "num_words": sum(seq_counts.values()),
@@ -172,7 +123,7 @@ def run_benchmark(args: argparse.Namespace) -> int:
                 "reduce_time": stats["reduce_time"],
                 "speedup": speedup,
                 "efficiency": speedup / processes,
-                "correct": bool(stats["correct"]),
+                "correct": stats["correct"],
             }
             rows.append(row)
             print(f"    p={processes}: Tp = {tp:.4f} s  S = {speedup:.2f}  "
@@ -189,7 +140,7 @@ def run_benchmark(args: argparse.Namespace) -> int:
     return 0 if all(r["correct"] for r in rows) else 2
 
 
-def save_csv(rows: Sequence[BenchmarkRow], path: str) -> None:
+def save_csv(rows, path):
     os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
     with open(path, "w", newline="", encoding="utf-8") as handle:
         writer = csv.DictWriter(handle, fieldnames=CSV_COLUMNS)
@@ -199,39 +150,25 @@ def save_csv(rows: Sequence[BenchmarkRow], path: str) -> None:
                              for k, v in row.items()})
 
 
-def load_csv(path: str) -> list[BenchmarkRow]:
+def load_csv(path):
     if not os.path.exists(path):
         raise FileNotFoundError(f"Benchmark results not found: {path} "
                                 "(run --mode benchmark first)")
-    rows: list[BenchmarkRow] = []
+    rows = []
     with open(path, newline="", encoding="utf-8") as handle:
-        for raw in csv.DictReader(handle):
-            rows.append({
-                "dataset": raw["dataset"],
-                "size_bytes": int(float(raw["size_bytes"])),
-                "num_words": int(float(raw["num_words"])),
-                "unique_words": int(float(raw["unique_words"])),
-                "processes": int(float(raw["processes"])),
-                "workers": int(float(raw["workers"])),
-                "strategy": raw["strategy"],
-                "repeats": int(float(raw["repeats"])),
-                "sequential_time": float(raw["sequential_time"]),
-                "distributed_time": float(raw["distributed_time"]),
-                "partition_time": float(raw["partition_time"]),
-                "compute_time": float(raw["compute_time"]),
-                "communication_time": float(raw["communication_time"]),
-                "shuffle_time": float(raw["shuffle_time"]),
-                "reduce_time": float(raw["reduce_time"]),
-                "speedup": float(raw["speedup"]),
-                "efficiency": float(raw["efficiency"]),
-                "correct": raw["correct"].strip().lower() == "true",
-            })
+        for row in csv.DictReader(handle):
+            for key in CSV_COLUMNS:
+                if key in ("dataset", "strategy", "correct"):
+                    continue
+                row[key] = float(row[key])
+            row["processes"] = int(row["processes"])
+            rows.append(row)
     return rows
 
 
-def print_summary(rows: Sequence[BenchmarkRow]) -> None:
+def print_summary(rows):
     print_heading("Benchmark Summary")
-    table: list[tuple[object, ...]] = []
+    table = []
     for r in rows:
         table.append((
             r["dataset"], f"{r['num_words']:,}", r["processes"],
@@ -249,16 +186,16 @@ def print_summary(rows: Sequence[BenchmarkRow]) -> None:
 # Graphs
 # ---------------------------------------------------------------------------
 # Fixed categorical colour order (colour-blind validated), one per series.
-SERIES_COLORS: list[str] = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100",
-                            "#e87ba4", "#008300", "#6250d6", "#e34948"]
-SURFACE: str = "#fcfcfb"
-TEXT_PRIMARY: str = "#0b0b0b"
-TEXT_SECONDARY: str = "#52514e"
-GRID: str = "#e4e3df"
-REFERENCE: str = "#8a8984"
+SERIES_COLORS = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100",
+                 "#e87ba4", "#008300", "#6250d6", "#e34948"]
+SURFACE = "#fcfcfb"
+TEXT_PRIMARY = "#0b0b0b"
+TEXT_SECONDARY = "#52514e"
+GRID = "#e4e3df"
+REFERENCE = "#8a8984"
 
 
-def _style_axes(ax: Axes, title: str, xlabel: str, ylabel: str) -> None:
+def _style_axes(ax, title, xlabel, ylabel):
     ax.set_facecolor(SURFACE)
     ax.set_title(title, color=TEXT_PRIMARY, fontsize=12, loc="left", pad=10)
     ax.set_xlabel(xlabel, color=TEXT_SECONDARY)
@@ -272,22 +209,18 @@ def _style_axes(ax: Axes, title: str, xlabel: str, ylabel: str) -> None:
         ax.spines[side].set_color(GRID)
 
 
-def _new_figure(
-    plt: Any,
-    width: float = 8,
-    height: float = 5,
-) -> tuple[Figure, Axes]:
+def _new_figure(plt, width=8, height=5):
     fig, ax = plt.subplots(figsize=(width, height), facecolor=SURFACE)
     return fig, ax
 
 
-def _save(fig: Figure, path: str) -> None:
+def _save(fig, path):
     fig.tight_layout()
     fig.savefig(path, dpi=150, facecolor=SURFACE)
     print(f"  Graph saved: {path}")
 
 
-def plot_results(csv_path: str, graphs_dir: str) -> None:
+def plot_results(csv_path, graphs_dir):
     import matplotlib
     matplotlib.use("Agg")  # no display needed
     import matplotlib.pyplot as plt
@@ -298,13 +231,11 @@ def plot_results(csv_path: str, graphs_dir: str) -> None:
     # Keep datasets in order of size so colours follow the dataset, not rank.
     datasets = sorted({r["dataset"] for r in rows},
                       key=lambda d: next(r["size_bytes"] for r in rows if r["dataset"] == d))
-    by_dataset: dict[str, list[BenchmarkRow]] = {
-        d: sorted((r for r in rows if r["dataset"] == d), key=lambda r: r["processes"])
-        for d in datasets
-    }
+    by_dataset = {d: sorted((r for r in rows if r["dataset"] == d),
+                            key=lambda r: r["processes"]) for d in datasets}
     all_procs = sorted({r["processes"] for r in rows})
-    line: dict[str, Any] = dict(linewidth=2, marker="o", markersize=7,
-                                markeredgecolor=SURFACE, markeredgewidth=1.5)
+    line = dict(linewidth=2, marker="o", markersize=7,
+                markeredgecolor=SURFACE, markeredgewidth=1.5)
     print_heading("Generating Graphs")
 
     # 1. Execution time: one panel per dataset (scales differ a lot).
@@ -328,12 +259,11 @@ def plot_results(csv_path: str, graphs_dir: str) -> None:
     plt.close(fig)
 
     # 2. Speedup and 3. Efficiency
-    metric_specs: list[tuple[MetricKey, Callable[[int], float], str, str, str]] = [
-        ("speedup", lambda p: float(p), "speedup.png", "Speedup S(p) = Tseq / Tp", "Speedup"),
+    for metric, ideal, filename, title, ylabel in [
+        ("speedup", lambda p: p, "speedup.png", "Speedup S(p) = Tseq / Tp", "Speedup"),
         ("efficiency", lambda p: 1.0, "efficiency.png",
          "Efficiency E(p) = S(p) / p", "Efficiency"),
-    ]
-    for metric, ideal, filename, title, ylabel in metric_specs:
+    ]:
         fig, ax = _new_figure(plt)
         ax.plot(all_procs, [ideal(p) for p in all_procs], color=REFERENCE,
                 linestyle="--", linewidth=1.5, label="Ideal")
@@ -368,13 +298,9 @@ def plot_results(csv_path: str, graphs_dir: str) -> None:
     # 5. Overhead breakdown for the largest dataset (stacked bars).
     largest = datasets[-1]
     data = by_dataset[largest]
-    phases: list[tuple[PhaseKey, str]] = [
-        ("partition_time", "Partitioning"),
-        ("compute_time", "Computation"),
-        ("communication_time", "Communication / waiting"),
-        ("shuffle_time", "Shuffle / group"),
-        ("reduce_time", "Reduce"),
-    ]
+    phases = [("partition_time", "Partitioning"), ("compute_time", "Computation"),
+              ("communication_time", "Communication / waiting"),
+              ("shuffle_time", "Shuffle / group"), ("reduce_time", "Reduce")]
     fig, ax = _new_figure(plt, width=10)
     labels = [str(r["processes"]) for r in data]
     bottoms = [0.0] * len(data)
