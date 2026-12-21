@@ -1,0 +1,6 @@
+Apple banana apple. Cherry, banana; APPLE!
+The quick brown fox jumps over the lazy dog. The dog didn't care.
+"Distributed systems," she said, "are systems where the failure of a
+computer you didn't know existed can render your own computer unusable."
+MapReduce maps, shuffles and reduces: map -> shuffle -> reduce.
+Data, data, DATA - 42 workers processed 42 chunks in 2024.

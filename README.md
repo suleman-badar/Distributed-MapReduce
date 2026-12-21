@@ -9,10 +9,9 @@ are timed to measure speedup and efficiency.
 No Hadoop, Spark, threads or `multiprocessing` are used. Every worker is a
 real MPI process, and all data moves through MPI message passing.
 
-> **Course deliverables:**
-> 1. **Working implementation** — MPI coordinator–worker MapReduce + Presentation UI ([Quick Start](#quick-start--run-the-app-presentation-ui), Sections 1–9, 13–14).
-> 2. **Performance evaluation** — Speedup, efficiency, and scalability vs. sequential baseline ([Section 12](#12-speedup-efficiency-and-how-time-is-measured), `results/`, `graphs/`).
-> 3. **Course report** — Mapping to the three course textbooks ([Course Report: Mapping the Project to the Course Textbooks](#course-report-mapping-the-project-to-the-course-textbooks)).
+> **Course report:** the mapping of this project to the three course textbooks
+> is at the end of this file, in
+> [Course Report: Mapping the Project to the Course Textbooks](#course-report-mapping-the-project-to-the-course-textbooks).
 
 ---
 
